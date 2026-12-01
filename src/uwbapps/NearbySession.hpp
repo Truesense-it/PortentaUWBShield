@@ -94,6 +94,11 @@ public:
     {
         profileInfo.mac_addr[0] = macAddress().get(0);
         profileInfo.mac_addr[1] = macAddress().get(1);
+        // Set role and type explicitly, as startIOS() does and as StellaUWB does
+        // (StellaUWB 9e5792a, src/uwbapps/NearbySession.hpp:117-121). The HAL
+        // passes both fields on to the chip, so they must not be left unset.
+        profileInfo.device_role = uwb::DeviceRole::INITIATOR;
+        profileInfo.device_type = uwb::DeviceType::CONTROLLER;
         //profileInfo.profile_id = 1;//uwb::ProfileId::Profile_1;
         //UWBHAL.Log_MAU8_I("mac addr :", profileInfo.mac_addr, 2);
         uwb::AndroidDeviceConfig andConfig;
@@ -112,23 +117,21 @@ public:
                 UWBHAL.Log_W("Device woke up from HPD");
                 UWBHAL.setDefaultCoreConfigs();
                 uwb_status = UWBHAL.configureDevice_Android(andConfig);
-                if (uwb_status != uwb::Status::SUCCESS) {
-                    UWBHAL.Log_E("Shareable data not configured");
-                    return uwb_status;
-                }
-            } else
-            {
-                UWBHAL.Log_E("Shareable data not configured");
-                return uwb_status;
             }
-        } else
-        {
-            UWBHAL.Log_I("Phone data configured");
-            sessionHandle(profileInfo.session_handle);
-            sessionState(Started);
-            return uwb::Status::SUCCESS;
         }
-        return uwb::Status::FAILED;
+        // One exit for every failure, including a failed HPD retry. The success
+        // path below is reached the same way with or without the retry.
+        if (uwb_status != uwb::Status::SUCCESS) {
+            UWBHAL.Log_E("Shareable data not configured");
+            return uwb_status;
+        }
+
+        UWBHAL.Log_I("Phone data configured");
+        // The HAL writes the session handle into andConfig.profile_info (its
+        // output field), not into the profileInfo member copied in above.
+        sessionHandle(andConfig.profile_info.session_handle);
+        sessionState(Started);
+        return uwb::Status::SUCCESS;
     }
 
     uint8_t configIOS()
@@ -166,6 +169,9 @@ public:
         if (uwb_status != uwb::Status::SUCCESS)
         {
             UWBHAL.Log_E("GetUwbConfigData configuration failed");
+            // Return the failure: the message below would be built from an
+            // empty configuration, and iOS rejects it.
+            return uwb_status;
         }
         /* Build BLE Message, to be build depending on the iOS application message stream
          * In example application, it contains Message ID + Accessory configuration data */
@@ -196,7 +202,7 @@ public:
     {
 #define SHAREABLE_DATA_LENGTH_OFFSET 5
 #define SHAREABLE_DATA_HEADER_LENGTH 5
-        uwb::ProfileInfo profInfo;
+        uwb::ProfileInfo profInfo = {};
         uint8_t dataLen = *(data + SHAREABLE_DATA_LENGTH_OFFSET) + SHAREABLE_DATA_HEADER_LENGTH;
         profInfo.device_role = uwb::DeviceRole::INITIATOR;
         profInfo.device_type = uwb::DeviceType::CONTROLLER;
@@ -232,25 +238,21 @@ public:
                 UWBHAL.setDefaultCoreConfigs();
                 //uwb_status = UWBHAL.configIOSData(data + 1, *(data + SHAREABLE_DATA_LENGTH_OFFSET) + SHAREABLE_DATA_HEADER_LENGTH, &profileInfo, 0, NULL, 0, NULL);
                 uwb_status=UWBHAL.configureDevice_iOS(profileCfg);
-                
-                if (uwb_status != uwb::Status::SUCCESS)
-                {
-                    UWBHAL.Log_E("Shareable data not configured");
-                    return uwb::Status::FAILED;
-                }
-            }
-            else
-            {
-                UWBHAL.Log_E("Shareable data not configured");
             }
         }
-        else
+        // One exit for every failure, including a failed HPD retry. Before, a
+        // failure without HPD wake-up returned SUCCESS, so the phone was told
+        // the session had started.
+        if (uwb_status != uwb::Status::SUCCESS)
         {
-            UWBHAL.Log_D("Shareable data configured");
-            UWBHAL.Log_D("session handle: %d", profileCfg.profile_info.session_handle);
-            sessionHandle(profileCfg.profile_info.session_handle);
-            sessionState(Started);
+            UWBHAL.Log_E("Shareable data not configured");
+            return uwb_status;
         }
+
+        UWBHAL.Log_D("Shareable data configured");
+        UWBHAL.Log_D("session handle: %d", profileCfg.profile_info.session_handle);
+        sessionHandle(profileCfg.profile_info.session_handle);
+        sessionState(Started);
         return uwb::Status::SUCCESS;
     }
 
@@ -302,9 +304,9 @@ private:
     SessionState sessState;
     UWBMacAddress macAddr;
     
-    struct uwb::ProfileInfo profileInfo;
+    struct uwb::ProfileInfo profileInfo = {}; // zero-initialised; the HAL fills in its copy
     //UwbDeviceConfigData_t uwb_data_content;
-    struct uwb::iOSAccessoryConfigData  UserConfigData_iOS = {0};
+    struct uwb::iOSAccessoryConfigData  UserConfigData_iOS = {};
     //UwbDeviceConfigData_t UwbDeviceConfigData = { 0 };
     uint8_t BLEmessage_iOS[1 + 37];
     uint8_t BLEmessage_Android[1 + 18];

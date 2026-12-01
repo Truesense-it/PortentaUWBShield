@@ -68,6 +68,9 @@ public:
     /**
      * @brief poll the BLE stack
      * 
+     * Call poll() often, for example every few milliseconds from loop().
+     * The Portenta C33 needs its Wi-Fi/Bluetooth antenna connected for
+     * Bluetooth to work.
      */
     void poll(void);
 
@@ -88,6 +91,26 @@ public:
      */
     bool addSession(NearbySession &sess);
     
+    /// Buffer size for findBySessionHandle(): "xx:xx:xx:xx:xx:xx" plus the NUL.
+    static const size_t kBleAddressLength = 18;
+
+    /**
+     * @brief find which phone a UWB session handle belongs to, for example to
+     * tell which phone a ranging notification came from
+     *
+     * Safe to call from the ranging callback, which runs on the UWB stack's own
+     * task: it never blocks and does not allocate. The phone's BLE address is
+     * copied into the caller's buffer while the session list is locked, so it
+     * stays valid even if the phone disconnects right afterwards.
+     *
+     * @param sessionHandle the handle from UWBRangingData::sessionHandle()
+     * @param bleAddress caller buffer, at least kBleAddressLength bytes
+     * @param bleAddressSize size of that buffer
+     * @return true if a phone has this handle (address copied); false if not,
+     * or if the session list is being changed at that moment (buffer set to "")
+     */
+    bool findBySessionHandle(uint32_t sessionHandle, char *bleAddress, size_t bleAddressSize);
+
     /**
      * @brief Get the singleton object
      * 
@@ -132,7 +155,36 @@ private:
     static void blePeripheralDisconnectHandler(BLEDevice central);
     static void rxCharacteristicWritten(BLEDevice central, BLECharacteristic characteristic);
 
-    bool bleInitialized;
+    bool bleInitialized = false;
+
+    // Multi-phone support (same design as StellaUWB 1.0.3).
+    uint16_t txValueHandle = 0;          // ATT value handle of txCharacteristic
+    bool cleanupInProgress = false;      // a teardown is settling: connects are refused
+    unsigned long advertisingResumeAt = 0;
+    static const unsigned long kReconnectSettleMs = 1500;
+
+    void restartAdvertising();
+    void pauseAdvertisingForCleanup(unsigned long settleMs);
+    void resumeAdvertisingIfReady();
+    void notifySessionStarted(BLEDevice dev);
+    bool notifyTx(BLEDevice peer, const uint8_t *data, int length);
+    bool deleteSessionByDevice(BLEDevice dev);
+
+    // Guards sessions[] and numSessions. The BLE callbacks change the list on
+    // the loop task, while a ranging callback on the UWB stack's task may read
+    // it (findBySessionHandle). Created in begin(), once the scheduler runs;
+    // until then lock and unlock do nothing. Never held across UCI calls
+    // (handleStopSession, handleTLV), so the ranging task is never held up.
+    // Same design as StellaUWB 9e5792a, NearbySessionManager.cpp:20-53, with a
+    // FreeRTOS binary semaphore in place of the mutex (configUSE_MUTEXES is 0).
+    SemaphoreHandle_t sessionMutex = NULL;
+    static const uint32_t kSessionLockTimeoutMs = 50;
+    // BLE address of sessions[i], kept in step with sessions[] under the lock,
+    // so findBySessionHandle() can copy it without building a String.
+    char sessionAddr[maxSessions][kBleAddressLength] = {};
+    bool lockSessions();     // bounded wait, loop-task callers
+    bool tryLockSessions();  // no wait, ranging-task caller
+    void unlockSessions();
 private:
     SemaphoreHandle_t sess_sem = NULL;
     #define SEMAPHORE_CREATE()  { if (sess_sem == NULL) { sess_sem = xSemaphoreCreateBinary(); xSemaphoreGive(sess_sem); } }
