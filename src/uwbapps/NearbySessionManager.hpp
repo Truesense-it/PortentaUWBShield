@@ -55,8 +55,9 @@ public:
      * 
      * @param bleDev 
      * @param data 
+     * @param length number of bytes received in data
      */
-    void handleTLV(BLEDevice bleDev, uint8_t *data);
+    void handleTLV(BLEDevice bleDev, uint8_t *data, int length);
 
     /**
      * @brief start the BLE manager

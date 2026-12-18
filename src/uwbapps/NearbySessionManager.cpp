@@ -180,7 +180,7 @@ void NearbySessionManager::blePeripheralDisconnectHandler(BLEDevice central)
 void NearbySessionManager::rxCharacteristicWritten(BLEDevice central, BLECharacteristic characteristic)
 {
 
-    NearbySessionManager::instance().handleTLV(central, (uint8_t *)characteristic.value());
+    NearbySessionManager::instance().handleTLV(central, (uint8_t *)characteristic.value(), characteristic.valueLength());
 }
 
 // Stop, then deinitialise, the phone's UWB session. Each step gets its own
@@ -281,13 +281,13 @@ bool NearbySessionManager::handleStopSession(BLEDevice bleDev)
     return status;
 }
 
-void NearbySessionManager::handleTLV(BLEDevice bleDev, uint8_t *data)
+void NearbySessionManager::handleTLV(BLEDevice bleDev, uint8_t *data, int length)
 {
     uint8_t response;
 
-    if (data == NULL)
+    if (data == NULL || length < 1)
     {
-        UWBHAL.Log_W("handleTLV data is NULL");
+        UWBHAL.Log_W("handleTLV no data");
         return;
     }
     NearbySession &nearbySession = NearbySessionManager::instance().find(bleDev);
@@ -310,6 +310,22 @@ void NearbySessionManager::handleTLV(BLEDevice bleDev, uint8_t *data)
         {
             response = kRsp_UwbDidStart;
             notifyTx(bleDev, &response, sizeof(response));
+            break;
+        }
+
+        // Do not read past the received bytes. Android: startAndroid() reads
+        // the message ID + 14 bytes. iOS: startIOS() reads header (5) + the
+        // byte at SHAREABLE_DATA_LENGTH_OFFSET, counted from the message ID.
+        int needed = 0;
+        if (nearbySession.deviceType() == Android)
+            needed = 1 + SHAREABLE_DATA_HEADER_LENGTH_ANDROID;
+        else if (nearbySession.deviceType() == iOS)
+            needed = (length > SHAREABLE_DATA_LENGTH_OFFSET)
+                         ? SHAREABLE_DATA_HEADER_LENGTH + data[SHAREABLE_DATA_LENGTH_OFFSET]
+                         : SHAREABLE_DATA_LENGTH_OFFSET + 1;
+        if (length < needed)
+        {
+            UWBHAL.Log_E("Configure message too short: %d bytes, need %d, ignored", length, needed);
             break;
         }
 

@@ -5,7 +5,9 @@
 #define UWBINBANDDATARX_HPP
 
 // Global buffer that firmware writes to during ranging
-uint8_t dataReceived[116];  // MAX_APP_DATA_SIZE from uwb_types.hpp
+// inline: one buffer shared by every file that includes this header, so a
+// sketch with more than one .cpp file links.
+inline uint8_t dataReceived[116];  // MAX_APP_DATA_SIZE from uwb_types.hpp
 
 
 #include "UWB.hpp"

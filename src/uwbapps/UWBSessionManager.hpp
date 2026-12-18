@@ -78,7 +78,14 @@ public:
      * @param dev 
      * @return NearbySession& 
      */
-    virtual NearbySession& find(BLEDevice dev) {(void)dev; };
+    virtual NearbySession& find(BLEDevice dev)
+    {
+        (void)dev;
+        // The base class keeps no Nearby sessions. Allocated on first use, so
+        // sketches that never call it do not pay for a NearbySession in RAM.
+        static NearbySession *noSession = new NearbySession();
+        return *noSession;
+    }
     static UWBSessionManager_& getInstance();
 
 private:

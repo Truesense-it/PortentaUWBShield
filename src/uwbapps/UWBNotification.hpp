@@ -44,8 +44,9 @@ public:
                 return;
             }
         }
-        Serial.print("No handler for notification type: ");
-        Serial.println(static_cast<int>(notification_type));
+        // Not an error: no callback is registered for this type (for example
+        // SESSION_DATA = 9 when registerSessionInfoCallback() is not used).
+        UWBHAL.Log_D("No handler for notification type: %d", static_cast<int>(notification_type));
     }
 
 private:
