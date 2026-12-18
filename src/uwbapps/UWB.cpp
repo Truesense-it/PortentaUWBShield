@@ -46,15 +46,33 @@ void UWB_::begin(Print& printInterface, uwb::LogLevel logLevel)
     UWBHAL.setPrintCallback(logCB);
    
     vTaskPrioritySet(NULL,1);
-    initUWB();
-    
+
+    // A second begin() must not trust the HAL's own "initialized" flag: ask the
+    // chip. If the stack is still up, there is nothing to do. If it is not, clear
+    // the flag with deinitialize() so that initialize() really runs again.
+    if (stackUp) {
+        uwb::DeviceState devState = uwb::DeviceState::NOT_INITIALIZED;
+        if (UWBHAL.getDeviceState(devState) == uwb::Status::SUCCESS &&
+            devState != uwb::DeviceState::NOT_INITIALIZED &&
+            devState != uwb::DeviceState::UNKNOWN) {
+            UWBHAL.Log_D("begin: UWB stack already up, skipping initialize");
+            return;
+        }
+        UWBHAL.deinitialize();
+        stackUp = false;
+    }
+
+    stackUp = (initUWB() == (uint8_t)uwb::Status::SUCCESS);
 }
 void UWB_::end(void)
 {
-    if (UWBHAL.shutdown() != uwb::Status::SUCCESS) {
+    // deinitialize() shuts the stack down and clears the HAL's "initialized"
+    // flag. shutdown() alone leaves the flag set, so a later begin() would skip
+    // the initialisation and the stack would stay down until a reset.
+    stackUp = false;
+    if (UWBHAL.deinitialize() != uwb::Status::SUCCESS) {
         UWBHAL.Log_E("ShutDown Failed");
     }
-    
 }
 
 
@@ -88,16 +106,12 @@ uint8_t UWB_::initUWB(void)
 
 void UWB_::deInitUWB(void)
 {
-    uwb::Status status;
-    if (UWBHAL.shutdown() != uwb::Status::SUCCESS) {
+    // Same as end(): deinitialize() also clears the HAL's "initialized" flag.
+    stackUp = false;
+    if (UWBHAL.deinitialize() != uwb::Status::SUCCESS) {
         UWBHAL.Log_E("ShutDown Failed");
     }
-
-    if (status == uwb::Status::TIMEOUT ) {
-       // UWBHAL.HWreset(); //TBD
-       
-    }
-} 
+}
 
 uint8_t UWB_::state()
 {

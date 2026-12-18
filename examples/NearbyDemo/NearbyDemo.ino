@@ -13,6 +13,14 @@
  * The BLE session is used to share the configuration parameters necessary to
  * setup the UWB ranging session
  * 
+ * Up to 5 phones can be connected at the same time, each with its own UWB
+ * session. The UWB stack is started once in setup() and stays up while phones
+ * connect and disconnect: do not call UWB.end() when a phone disconnects. The
+ * library stops and removes that phone's UWB session by itself.
+ * 
+ * The Portenta C33 needs its Wi-Fi/Bluetooth antenna connected for Bluetooth
+ * to work.
+ * 
  * Examples of UWB-enabled apps working with this demo:
  * 
  * NXP Trimensions AR (https://apps.apple.com/us/app/nxp-trimensions-ar/id1606143205) 
@@ -62,11 +70,13 @@ void rangingHandler(UWBRangingData &rangingData) {
  * @param dev , the client BLE device
  */
 void clientConnected(BLEDevice dev) {
-  //init the UWB stack upon first connection
-  if (numConnected == 0)
-    UWB.begin();  //start the UWB engine, use Serial stream interface for logging
   //increase the number of connected clients
   numConnected++;
+  Serial.print("Phone connected: ");
+  Serial.print(dev.address());
+  Serial.print(" (phones: ");
+  Serial.print(numConnected);
+  Serial.println(")");
 }
 
 /**
@@ -75,14 +85,15 @@ void clientConnected(BLEDevice dev) {
  * @param dev 
  */
 void clientDisconnected(BLEDevice dev) {
-  //find the session related to the device and stop it
-  UWBSession sess = UWBNearbySessionManager.find(dev);
-  sess.stop();
-  //decrease the number of connected clients
-  numConnected--;
-  //deinit the UWB stack if no clients are connected
-  if(numConnected==0)
-    UWB.end();
+  //the library has already stopped and removed this phone's UWB session;
+  //the UWB stack stays up for the next phone, so UWB.end() is not called here
+  if (numConnected > 0)
+    numConnected--;
+  Serial.print("Phone disconnected: ");
+  Serial.print(dev.address());
+  Serial.print(" (phones: ");
+  Serial.print(numConnected);
+  Serial.println(")");
 }
 
 /**
@@ -92,7 +103,8 @@ void clientDisconnected(BLEDevice dev) {
  */
 void sessionStarted(BLEDevice dev)
 {
-  Serial.println("Session started");
+  Serial.print("Session started: ");
+  Serial.println(dev.address());
 }
 
 /**
@@ -102,7 +114,8 @@ void sessionStarted(BLEDevice dev)
  */
 void sessionStopped(BLEDevice dev)
 {
-  Serial.println("Session stopped");
+  Serial.print("Session stopped: ");
+  Serial.println(dev.address());
 }
 
 void setup() {
@@ -128,6 +141,18 @@ void setup() {
   UWBNearbySessionManager.onSessionStart(sessionStarted);
   UWBNearbySessionManager.onSessionStop(sessionStopped);
 
+  //start the UWB stack before BLE, so no phone has to wait for it: UWB.begin()
+  //downloads the UWB firmware, which takes about one second
+  UWB.begin();  //use Serial for logging
+  //UWB.state() returns 0 once the UWB stack answers; wait at most 5 s for it
+  unsigned long uwbWaitStart = millis();
+  while (UWB.state() != 0 && millis() - uwbWaitStart < 5000)
+    delay(100);
+  if (UWB.state() != 0) {
+    //keep going: BLE still starts, so the error stays visible in the log
+    Serial.println("ERROR: the UWB stack did not start within 5 s. Phones can connect over BLE but cannot range. Check the UWB shield and reset the board.");
+  }
+
   //init the BLE services and characteristic, advertise with TS_DCU150 as the device name
   UWBNearbySessionManager.begin("TS_DCU150");
   
@@ -136,7 +161,8 @@ void setup() {
 
 void loop() {
 
-  delay(100);
+  //call poll() often, for example every few milliseconds
+  delay(5);
   
   //poll the BLE stack
   UWBNearbySessionManager.poll();

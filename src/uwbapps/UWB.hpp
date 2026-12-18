@@ -151,6 +151,9 @@ private:
     UWB_(UWB_ const &) = delete;
     void operator=(UWB_ const &) = delete;
     static Print* printer;
+    // true after a successful begin(), false after end(). Only decides whether
+    // begin() asks the chip for its state before initialising again.
+    bool stackUp = false;
 };
 
 extern UWB_ &UWB;
