@@ -6,6 +6,9 @@
  * UWB Ranging Controller (one-to-many)
  * It expects multiple counterparts setup as Responders/Controlees
  * This example demonstrates multicast ranging with up to 8 controlees
+ * Use the UWB_MulticastControlee example on each counterpart, with the
+ * addresses 0x2222, 0x3333, 0x4444 and 0x5555. UWB_RangingControlee does
+ * not range with this example: it is a unicast controlee
  */
 
 

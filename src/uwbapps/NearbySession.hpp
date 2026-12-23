@@ -20,6 +20,8 @@
 #define SHAREABLE_DATA_LENGTH_OFFSET 5
 #define SHAREABLE_DATA_HEADER_LENGTH 5
 
+// Android configuration data after the message ID: 14 bytes (spec version 2+2,
+// session ID 4, preamble, channel, profile, role, phone MAC 2).
 #define SHAREABLE_DATA_HEADER_LENGTH_ANDROID 14
 
 // Enumerations for session state and device type
@@ -182,6 +184,10 @@ public:
          * bytes could be added and more data than required would be sent. To fix that a serialize
          * utils function would be required or use the packed attribute
          */
+        // 37 bytes with this toolchain (1-byte enums, no padding). A different
+        // size would overflow BLEmessage_iOS and send a wrong layout to iOS.
+        static_assert(sizeof(uwb::iOSAccessoryConfigData) == 37,
+                      "iOSAccessoryConfigData must be 37 bytes for the iOS BLE message");
         memcpy(&BLEmessage_iOS[1], (uint8_t *)&UserConfigData_iOS, sizeof(UserConfigData_iOS));
         UWBMacAddress uMac;
         uMac.set(0, UserConfigData_iOS.uwb_config_data.device_mac_addr[0]);

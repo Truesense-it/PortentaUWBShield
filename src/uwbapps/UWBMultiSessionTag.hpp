@@ -54,7 +54,8 @@ public:
 		appParams.stsConfig(uwb::StsConfig::StaticSts);
 		appParams.stsSegments(1);
 		appParams.sfdId(2);
-		appParams.preambleCodeIndex(10);
+		appParams.preambleCodeIndex(preambleCode); // must match the anchor's session
+		appParams.channel(9);                       // same channel as UWBMultiSessionAnchor
     }      		
 };
 
